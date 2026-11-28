@@ -1,0 +1,42 @@
+# Kurulum dosyası indirmelerini sayar; sayı artınca bir "issue" açar.
+# GitHub, depo sahibine bu issue için e-posta / uygulama bildirimi gönderir.
+name: İndirme sayacı
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"   # 3 saatte bir (UTC)
+  workflow_dispatch: {}       # Actions sekmesinden elle de çalıştırılabilir
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  say:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: İndirmeleri say ve gerekirse bildir
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api "repos/$REPO/releases" --paginate)
+          total=$(echo "$releases" | jq -s '[.[][] | .assets[].download_count] | add // 0')
+          prev=$(cat indirme-sayisi.txt 2>/dev/null || echo 0)
+          echo "Önceki: $prev  Şimdi: $total"
+          if [ "$total" -gt "$prev" ]; then
+            diff=$((total - prev))
+            detail=$(echo "$releases" | jq -rs '.[][] | "- \(.tag_name): \([.assets[].download_count] | add // 0) indirme"')
+            now=$(TZ=Europe/Istanbul date '+%d.%m.%Y %H:%M')
+            body=$(printf '@cyusufyesil-code ZELLCAD kurulum dosyası **%s kez** daha indirildi.\n\n**Toplam:** %s\n\n%s\n\n_Kontrol zamanı: %s (TSİ). Bu kayıt otomatik açıldı; okuduktan sonra kapatabilirsiniz._' "$diff" "$total" "$detail" "$now")
+            gh issue create --repo "$REPO" --title "📥 Yeni indirme: +$diff (toplam $total)" --body "$body"
+            echo "$total" > indirme-sayisi.txt
+            git config user.name "zellcad-sayac"
+            git config user.email "info@zellcad.com.tr"
+            git add indirme-sayisi.txt
+            git commit -m "İndirme sayısı: $total"
+            git push
+          fi
