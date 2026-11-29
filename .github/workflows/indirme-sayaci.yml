@@ -26,7 +26,7 @@ jobs:
           releases=$(gh api "repos/$REPO/releases" --paginate)
           # Yalnız kurulum dosyası (.exe) sayılır: latest.json'u programlar güncelleme denetimi için indirir.
           # indirme-gecmis.txt: silinen eski yayınlardaki indirmeler (toplam kaybolmasın).
-          past=$(cat indirme-gecmis.txt 2>/dev/null || echo 0)
+          past=$(tr -dc '0-9' < indirme-gecmis.txt 2>/dev/null || true); past=${past:-0}
           now_exe=$(echo "$releases" | jq -s '[.[][] | .assets[] | select(.name | endswith(".exe")) | .download_count] | add // 0')
           total=$((now_exe + past))
           prev=$(cat indirme-sayisi.txt 2>/dev/null || echo 0)
