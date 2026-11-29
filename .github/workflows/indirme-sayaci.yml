@@ -34,8 +34,7 @@ jobs:
           if [ "$total" -gt "$prev" ]; then
             diff=$((total - prev))
             detail=$(echo "$releases" | jq -rs '.[][] | "- \(.tag_name): \([.assets[] | select(.name | endswith(".exe")) | .download_count] | add // 0) indirme"')
-            detail=$(printf '%s
-- eski sürümler (silindi): %s indirme' "$detail" "$past")
+            detail=$(printf '%s\n- eski sürümler (silindi): %s indirme' "$detail" "$past")
             now=$(TZ=Europe/Istanbul date '+%d.%m.%Y %H:%M')
             body=$(printf '@cyusufyesil-code ZELLCAD kurulum dosyası **%s kez** daha indirildi.\n\n**Toplam:** %s\n\n%s\n\n_Kontrol zamanı: %s (TSİ). Bu kayıt otomatik açıldı; okuduktan sonra kapatabilirsiniz._' "$diff" "$total" "$detail" "$now")
             gh issue create --repo "$REPO" --title "📥 Yeni indirme: +$diff (toplam $total)" --body "$body"
