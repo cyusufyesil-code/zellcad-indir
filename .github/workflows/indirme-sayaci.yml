@@ -23,25 +23,38 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          releases=$(gh api "repos/$REPO/releases" --paginate)
+          releases=$(gh api "repos/$REPO/releases" --paginate | jq -s 'add // []')
           # Yalnız kurulum dosyası (.exe) sayılır: latest.json'u programlar güncelleme denetimi için indirir.
-          # indirme-gecmis.txt: silinen eski yayınlardaki indirmeler (toplam kaybolmasın).
+          # Sürüm başına son görülen sayı: {"v2.15.50": 3, ...}
+          current=$(echo "$releases" | jq '[.[] | {key: .tag_name, value: ([.assets[] | select(.name | endswith(".exe")) | .download_count] | add // 0)}] | from_entries')
+          stored=$(cat indirme-surumler.json 2>/dev/null || echo '{}')
+          # indirme-gecmis.txt: silinen yayınlardaki indirmeler (toplam kaybolmasın).
           past=$(tr -dc '0-9' < indirme-gecmis.txt 2>/dev/null || true); past=${past:-0}
-          now_exe=$(echo "$releases" | jq -s '[.[][] | .assets[] | select(.name | endswith(".exe")) | .download_count] | add // 0')
+          # Artık listede olmayan (silinmiş) sürümlerin son sayısını geçmişe ekle.
+          removed=$(jq -n --argjson s "$stored" --argjson c "$current" '[$s | to_entries[] | select($c[.key] == null) | .value] | add // 0')
+          if [ "$removed" -gt 0 ]; then
+            echo "Silinen sürümlerden geçmişe eklenen: $removed"
+            past=$((past + removed))
+          fi
+          echo "$past" > indirme-gecmis.txt
+          echo "$current" | jq '.' > indirme-surumler.json
+          now_exe=$(echo "$current" | jq '[.[]] | add // 0')
           total=$((now_exe + past))
-          prev=$(cat indirme-sayisi.txt 2>/dev/null || echo 0)
+          prev=$(tr -dc '0-9' < indirme-sayisi.txt 2>/dev/null || true); prev=${prev:-0}
           echo "Önceki: $prev  Şimdi: $total"
           if [ "$total" -gt "$prev" ]; then
             diff=$((total - prev))
-            detail=$(echo "$releases" | jq -rs '.[][] | "- \(.tag_name): \([.assets[] | select(.name | endswith(".exe")) | .download_count] | add // 0) indirme"')
+            detail=$(echo "$current" | jq -r 'to_entries | sort_by(.key) | reverse | .[] | "- \(.key): \(.value) indirme"')
             detail=$(printf '%s\n- eski sürümler (silindi): %s indirme' "$detail" "$past")
             now=$(TZ=Europe/Istanbul date '+%d.%m.%Y %H:%M')
             body=$(printf '@cyusufyesil-code ZELLCAD kurulum dosyası **%s kez** daha indirildi.\n\n**Toplam:** %s\n\n%s\n\n_Kontrol zamanı: %s (TSİ). Bu kayıt otomatik açıldı; okuduktan sonra kapatabilirsiniz._' "$diff" "$total" "$detail" "$now")
             gh issue create --repo "$REPO" --title "📥 Yeni indirme: +$diff (toplam $total)" --body "$body"
             echo "$total" > indirme-sayisi.txt
+          fi
+          git add indirme-sayisi.txt indirme-gecmis.txt indirme-surumler.json
+          if ! git diff --cached --quiet; then
             git config user.name "zellcad-sayac"
             git config user.email "info@zellcad.com.tr"
-            git add indirme-sayisi.txt
-            git commit -m "İndirme sayısı: $total"
+            git commit -m "İndirme sayısı: $(cat indirme-sayisi.txt)"
             git push
           fi
